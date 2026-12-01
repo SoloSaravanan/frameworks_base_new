@@ -237,6 +237,11 @@ public class AppOpsManager {
 
     private static Boolean sFullLog = null;
 
+    // getFormattedStackTrace() can be called while a DeviceConfig read made by this
+    // method is still in progress. In GmsCompat processes that read is redirected
+    // through a service bind, which notes an app-op and calls this method again.
+    private static final ThreadLocal<Boolean> tlResolvingFullLog = new ThreadLocal<>();
+
     final Context mContext;
     private PermissionUsageHelper mUsageHelper;
 
@@ -11838,29 +11843,49 @@ public class AppOpsManager {
             }
         }
 
+        final boolean fullLog = resolveFullLog();
+
         StringBuilder sb = new StringBuilder();
         for (int i = firstInteresting; i <= lastInteresting; i++) {
-            if (sFullLog == null) {
-                try {
-                    sFullLog = DeviceConfig.getBoolean(DeviceConfig.NAMESPACE_PRIVACY,
-                            FULL_LOG, false);
-                } catch (Exception e) {
-                    // This should not happen, but it may, in rare cases
-                    sFullLog = false;
-                }
-            }
-
             if (i != firstInteresting) {
                 sb.append('\n');
             }
             final String traceString = trace[i].toString();
-            if (!sFullLog && sb.length() + traceString.length() > 600) {
+            if (!fullLog && sb.length() + traceString.length() > 600) {
                 break;
             }
             sb.append(traceString);
         }
 
         return sb.toString();
+    }
+
+    private static boolean resolveFullLog() {
+        Boolean fullLog = sFullLog;
+        if (fullLog != null) {
+            return fullLog;
+        }
+
+        if (Boolean.TRUE.equals(tlResolvingFullLog.get())) {
+            // Reentrant call from an app-op noted while the initial read is in
+            // progress. Use the default instead of recursing into DeviceConfig.
+            return false;
+        }
+
+        tlResolvingFullLog.set(true);
+        try {
+            try {
+                fullLog = DeviceConfig.getBoolean(DeviceConfig.NAMESPACE_PRIVACY,
+                        FULL_LOG, false);
+            } catch (Exception e) {
+                // This should not happen, but it may, in rare cases
+                fullLog = false;
+            }
+            sFullLog = fullLog;
+            return fullLog;
+        } finally {
+            tlResolvingFullLog.remove();
+        }
     }
 
     /**
