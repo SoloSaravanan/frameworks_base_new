@@ -185,8 +185,9 @@ public final class PlayIntegritySpoofService {
     private volatile boolean mSpoofProps = true;
     private volatile boolean mSpoofProvider = false;
     private volatile boolean mSpoofSignature = false;
-    private volatile boolean mSpoofVendingBuild = true;
-    private volatile boolean mSpoofVendingSdk = false;
+    private volatile boolean mSpoofVendingBuild = false;
+    private volatile String mSpoofVendingFinger = "";
+    private volatile int mSpoofVendingSdk = 0;
     private volatile boolean mSpoofPhotos = false;
     private volatile boolean mDebug = false;
 
@@ -273,8 +274,9 @@ public final class PlayIntegritySpoofService {
         mSpoofProps = true;
         mSpoofProvider = false;
         mSpoofSignature = false;
-        mSpoofVendingBuild = true;
-        mSpoofVendingSdk = false;
+        mSpoofVendingBuild = false;
+        mSpoofVendingFinger = "";
+        mSpoofVendingSdk = 0;
         mDebug = false;
         mDeviceInitialSdkInt = "";
 
@@ -294,8 +296,26 @@ public final class PlayIntegritySpoofService {
                 expandFingerprint(fingerprint);
             }
 
-            mBuildFields.put("DEVICE_INITIAL_SDK_INT",
-                    resolveDeviceInitialSdk(mBuildFields.get("DEVICE"), mDeviceInitialSdkInt));
+            String brand = mBuildFields.get("BRAND");
+            if (!mBuildFields.containsKey("MANUFACTURER")
+                    && "google".equalsIgnoreCase(brand)) {
+                mBuildFields.put("MANUFACTURER", "Google");
+            }
+
+            String securityPatch = mBuildFields.get("SECURITY_PATCH");
+            if (securityPatch == null || securityPatch.isEmpty()) {
+                String derivedPatch = deriveSecurityPatchFromBuildId(mBuildFields.get("ID"));
+                if (derivedPatch != null) {
+                    mBuildFields.put("SECURITY_PATCH", derivedPatch);
+                }
+            }
+
+            String initialSdk = resolveDeviceInitialSdk(
+                    mBuildFields.get("DEVICE"), mDeviceInitialSdkInt);
+            if (initialSdk != null && !initialSdk.isEmpty()) {
+                mDeviceInitialSdkInt = initialSdk;
+                mBuildFields.put("DEVICE_INITIAL_SDK_INT", initialSdk);
+            }
 
             for (String key : ATTESTATION_ID_KEYS) {
                 String value = mBuildFields.get(key);
@@ -399,14 +419,28 @@ public final class PlayIntegritySpoofService {
             case "spoofVendingBuild":
                 mSpoofVendingBuild = "1".equals(value) || "true".equalsIgnoreCase(value);
                 break;
+            case "spoofVendingFinger":
+                if ("0".equals(value) || "false".equalsIgnoreCase(value)) {
+                    mSpoofVendingFinger = "";
+                } else if ("1".equals(value) || "true".equalsIgnoreCase(value)) {
+                    mSpoofVendingFinger = "1";
+                } else {
+                    mSpoofVendingFinger = value;
+                }
+                break;
             case "spoofVendingSdk":
-                mSpoofVendingSdk = "1".equals(value) || "true".equalsIgnoreCase(value);
+                mSpoofVendingSdk = parseVendingSdkTarget(value);
                 break;
             case "DEBUG":
                 mDebug = "1".equals(value) || "true".equalsIgnoreCase(value);
                 break;
+            case "RELEASE_DATE":
+            case "ESTIMATED_EXPIRY":
+            case "RELEASE_TRACK":
+                break;
             case "DEVICE_INITIAL_SDK_INT":
                 mDeviceInitialSdkInt = value;
+                mBuildFields.put(key, value);
                 break;
             default:
                 if (key.contains(".") || key.startsWith("*")) {
@@ -438,13 +472,6 @@ public final class PlayIntegritySpoofService {
         for (int i = 0; i < keys.length && i < parts.size(); i++) {
             String val = parts.get(i);
             if (val.isEmpty()) continue;
-            // A Canary fingerprint carries the literal "CANARY" where the Android
-            // release goes, which no app can read as a version. Keep a numeric
-            // release (ROM's own) instead.
-            if ("RELEASE".equals(keys[i])) {
-                val = releaseFromFingerprint(fingerprint);
-                if (val == null) continue;
-            }
             mBuildFields.put(keys[i], val);
         }
     }
@@ -467,6 +494,36 @@ public final class PlayIntegritySpoofService {
         final String own = Build.VERSION.RELEASE;
         return (own == null || own.isEmpty()) ? null : own;
     }
+    private static int parseVendingSdkTarget(String value) {
+        if (value == null || value.isEmpty()
+                || "0".equals(value) || "false".equalsIgnoreCase(value)) {
+            return 0;
+        }
+        if ("1".equals(value) || "true".equalsIgnoreCase(value)) {
+            return 32;
+        }
+        try {
+            int parsed = Integer.parseInt(value.trim());
+            return parsed > 0 ? parsed : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static String deriveSecurityPatchFromBuildId(String buildId) {
+        if (buildId == null || buildId.isEmpty()) return null;
+        int dot = buildId.indexOf('.');
+        if (dot < 0 || dot + 7 > buildId.length()) return null;
+        String datePart = buildId.substring(dot + 1, dot + 7);
+        for (int i = 0; i < 6; i++) {
+            char c = datePart.charAt(i);
+            if (c < '0' || c > '9') return null;
+        }
+        int month = Integer.parseInt(datePart.substring(2, 4));
+        if (month < 1 || month > 12) return null;
+        return "20" + datePart.substring(0, 2) + "-" + datePart.substring(2, 4) + "-05";
+    }
+
     private static String resolveDeviceInitialSdk(String device, String configuredSdk) {
         if (configuredSdk != null && !configuredSdk.isEmpty()) {
             return configuredSdk;
@@ -493,24 +550,31 @@ public final class PlayIntegritySpoofService {
                 case "comet":
                     return "34";
                 case "tegu":
+                case "stallion":
                     return "35";
                 case "frankel":
                 case "blazer":
                 case "mustang":
                 case "rango":
-                case "stallion":
                     return "36";
                 case "cubs":
                 case "grizzly":
                 case "kodiak":
                 case "yogi":
+                case "formosan":
                     return "37";
+                case "galago":
+                case "sasquatch":
+                case "silverback":
+                case "capuchin":
+                    return "38";
                 default:
                     break;
             }
         }
         return "32";
     }
+
     public static boolean isTargetProcess(String processName) {
         return DROIDGUARD_PACKAGE.equals(processName) || VENDING_PACKAGE.equals(processName);
     }
@@ -550,12 +614,29 @@ public final class PlayIntegritySpoofService {
         if (!mConfigLoaded) return;
 
         if (isVending) {
-            if (mSpoofVendingBuild) {
+            if (mSpoofVendingSdk > 0) {
+                spoofSdkInt(mSpoofVendingSdk);
+            }
+            if (!mSpoofVendingFinger.isEmpty()) {
+                String fp = "1".equals(mSpoofVendingFinger)
+                        ? mBuildFields.get("FINGERPRINT") : mSpoofVendingFinger;
+                spoofField("FINGERPRINT", fp, "PS");
+            } else if (mSpoofVendingBuild) {
                 for (Map.Entry<String, String> entry : mBuildFields.entrySet()) {
-                    spoofField(entry.getKey(), entry.getValue(), "PS");
+                    String k = entry.getKey();
+                    String v = entry.getValue();
+                    if ("RELEASE".equals(k) && "CANARY".equalsIgnoreCase(v)) {
+                        v = releaseFromFingerprint(mBuildFields.get("FINGERPRINT"));
+                        if (v == null) continue;
+                    }
+                    spoofField(k, v, "PS");
                 }
-            } else if (mSpoofVendingSdk) {
-                spoofSdkInt();
+            }
+            if (mSpoofBuild && !mSpoofVendingBuild) {
+                for (String key : ATTESTATION_ID_KEYS) {
+                    String attKey = key + "_FOR_ATTESTATION";
+                    spoofField(attKey, mBuildFields.get(attKey), "PS");
+                }
             }
             return;
         }
@@ -582,6 +663,8 @@ public final class PlayIntegritySpoofService {
 
         props.putIfAbsent("init.svc.adbd", "stopped");
         props.putIfAbsent("sys.usb.state", "mtp");
+        props.putIfAbsent("sys.usb.config", "mtp");
+        props.putIfAbsent("persist.sys.usb.config", "mtp");
 
         String initialSdk = resolveDeviceInitialSdk(
                 mBuildFields.get("DEVICE"), mDeviceInitialSdkInt);
@@ -601,13 +684,22 @@ public final class PlayIntegritySpoofService {
         putPropIfPresent(props, "ro.product.vendor.device", mBuildFields.get("DEVICE"));
         putPropIfPresent(props, "ro.product.vendor.name", mBuildFields.get("PRODUCT"));
         putPropIfPresent(props, "ro.product.vendor.model", mBuildFields.get("MODEL"));
+        putPropIfPresent(props, "ro.product.odm.manufacturer", mBuildFields.get("MANUFACTURER"));
+        putPropIfPresent(props, "ro.product.odm.brand", mBuildFields.get("BRAND"));
+        putPropIfPresent(props, "ro.product.odm.device", mBuildFields.get("DEVICE"));
+        putPropIfPresent(props, "ro.product.odm.name", mBuildFields.get("PRODUCT"));
+        putPropIfPresent(props, "ro.product.odm.model", mBuildFields.get("MODEL"));
+        putPropIfPresent(props, "ro.product.manufacturer_for_attestation", mBuildFields.get("MANUFACTURER"));
+        putPropIfPresent(props, "ro.product.brand_for_attestation", mBuildFields.get("BRAND"));
+        putPropIfPresent(props, "ro.product.device_for_attestation", mBuildFields.get("DEVICE"));
+        putPropIfPresent(props, "ro.product.name_for_attestation", mBuildFields.get("PRODUCT"));
+        putPropIfPresent(props, "ro.product.model_for_attestation", mBuildFields.get("MODEL"));
         String securityPatch = mBuildFields.get("SECURITY_PATCH");
         if (securityPatch != null) {
             putPropIfPresent(props, "ro.build.version.security_patch", securityPatch);
             putPropIfPresent(props, "ro.vendor.build.security_patch", securityPatch);
             putPropIfPresent(props, "ro.system.build.security_patch", securityPatch);
         }
-
         if (props.isEmpty()) return;
 
         String[] keys = new String[props.size()];
@@ -847,13 +939,13 @@ public final class PlayIntegritySpoofService {
         }
     }
 
-    private void spoofSdkInt() {
+    private void spoofSdkInt(int requestedTarget) {
         try {
             Field field = Build.VERSION.class.getDeclaredField("SDK_INT");
             field.setAccessible(true);
             int oldValue = field.getInt(null);
             field.setAccessible(false);
-            int targetSdk = Math.min(oldValue, 32);
+            int targetSdk = Math.min(oldValue, requestedTarget);
             if (oldValue != targetSdk) {
                 setStaticField(field, targetSdk);
                 Log.d(TAG + "/Java:PS", "[SDK_INT]: " + oldValue + " -> " + targetSdk);
@@ -881,24 +973,33 @@ public final class PlayIntegritySpoofService {
                 return false;
             }
 
-            field.setAccessible(true);
-            String oldValue = String.valueOf(field.get(null));
-            field.setAccessible(false);
-
-            if (value.equals(oldValue)) {
-                if (mVerboseLogs > 2) Log.d(TAG, "[" + fieldName + "]: " + value + " (unchanged)");
-                return true;
+            Class<?> fieldType = field.getType();
+            Object newValue;
+            if (fieldType == String.class) {
+                newValue = value;
+            } else if (fieldType == int.class) {
+                newValue = Integer.parseInt(value.trim());
+            } else if (fieldType == long.class) {
+                newValue = Long.parseLong(value.trim());
+            } else if (fieldType == boolean.class) {
+                newValue = "1".equals(value) || Boolean.parseBoolean(value);
+            } else {
+                return false;
             }
 
-            Object newValue = coerceFieldValue(field.getType(), value, fieldName);
-            if (newValue == null) {
-                return false;
+            field.setAccessible(true);
+            Object oldObj = field.get(null);
+            field.setAccessible(false);
+
+            if (Objects.equals(oldObj, newValue)) {
+                if (mVerboseLogs > 2) Log.d(TAG, "[" + fieldName + "]: " + value + " (unchanged)");
+                return true;
             }
 
             setStaticField(field, newValue);
 
             if (mVerboseLogs > 0 || mDebug) {
-                Log.d(TAG + "/Java:" + logSuffix, "[" + fieldName + "]: " + oldValue + " -> " + value);
+                Log.d(TAG + "/Java:" + logSuffix, "[" + fieldName + "]: " + oldObj + " -> " + newValue);
             }
             return true;
         } catch (Exception e) {
@@ -930,27 +1031,20 @@ public final class PlayIntegritySpoofService {
         return false;
     }
 
-    public String getSpoofedProperty(String key) {
-        if (key == null) return null;
-        ensureLoaded();
-        if (!mSpoofProps || !mConfigLoaded) return null;
-
-        String value = mSystemProps.get(key);
-        if (value != null) return value;
-
-        for (Map.Entry<String, String> entry : mSystemProps.entrySet()) {
-            String pattern = entry.getKey();
-            if (pattern.startsWith("*") && key.endsWith(pattern.substring(1))) {
-                return entry.getValue();
-            }
-        }
-
-        return null;
-    }
 
     public boolean isSpoofSignatureEnabled() {
         ensureLoaded();
         return mSpoofSignature && mConfigLoaded;
+    }
+
+    public String getConfiguredSecurityPatch() {
+        ensureLoaded();
+        if (!mConfigLoaded) return null;
+        String patch = mBuildFields.get("SECURITY_PATCH");
+        if (patch == null || patch.isEmpty()) {
+            patch = mSystemProps.get("ro.build.version.security_patch");
+        }
+        return (patch != null && !patch.isEmpty()) ? patch : null;
     }
 
     public boolean isSpoofProviderEnabled() {
