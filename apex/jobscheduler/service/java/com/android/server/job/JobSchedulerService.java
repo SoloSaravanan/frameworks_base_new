@@ -5812,8 +5812,8 @@ public class JobSchedulerService extends com.android.server.SystemService
                         // connectivity constraint isn't satisfied.
                         mHandler.postDelayed(
                                 checkConstraintRunnableForTesting(
-                                        mHandler, js, delayLatch, 5, 1000),
-                                1000);
+                                        mHandler, js, delayLatch, 3, 2000),
+                                2000);
                     } else {
                         // There's no asynchronous signal to wait for. We can immediately say the
                         // job's constraints aren't satisfied and return.
