@@ -54,8 +54,8 @@ public class BatteryInfoNotificationController implements CoreStartable {
     private static final String EXTRA_SHOW_FRAGMENT = ":settings:show_fragment";
     private static final String DETAILED_BATTERY_STATS_FRAGMENT =
             "com.android.settings.fuelgauge.batteryusage.DetailedBatteryStats";
-    private static final long POLL_INTERVAL_MS = 6_000;
-    private static final long STATS_THROTTLE_MS = 10_000;
+    private static final long POLL_INTERVAL_MS = 30_000;
+    private static final long STATS_THROTTLE_MS = 60_000;
     private static final long MAX_PLAUSIBLE_MA = 30_000L;
     private static final long CURRENT_ROUND_MA = 25L;
     private static final long SIGN_SAMPLE_MIN_MA = 50L;
