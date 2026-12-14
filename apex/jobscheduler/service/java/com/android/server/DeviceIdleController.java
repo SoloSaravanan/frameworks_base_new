@@ -1146,9 +1146,9 @@ public class DeviceIdleController extends SystemService
         private long mDefaultQuickDozeDelayTimeout =
                 !COMPRESS_TIME ? 60 * 1000L : 15 * 1000L;
         private long mDefaultIdleTimeout =
-                !COMPRESS_TIME ? 60 * 60 * 1000L : 6 * 60 * 1000L;
+                !COMPRESS_TIME ? 90 * 60 * 1000L : 6 * 60 * 1000L;
         private long mDefaultMaxIdleTimeout =
-                !COMPRESS_TIME ? 6 * 60 * 60 * 1000L : 30 * 60 * 1000L;
+                !COMPRESS_TIME ? 8 * 60 * 60 * 1000L : 30 * 60 * 1000L;
         private float mDefaultIdleFactor = 2f;
         private long mDefaultMinTimeToAlarm =
                 !COMPRESS_TIME ? 30 * 60 * 1000L : 6 * 60 * 1000L;
