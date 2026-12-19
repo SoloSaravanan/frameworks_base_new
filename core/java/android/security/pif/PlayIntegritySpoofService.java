@@ -191,7 +191,6 @@ public final class PlayIntegritySpoofService {
     private volatile boolean mSpoofPhotos = false;
     private volatile boolean mDebug = false;
 
-    /** Build fields that have a *_FOR_ATTESTATION twin read by KeyMint attestation. */
     private static final String[] ATTESTATION_ID_KEYS = {
         "MANUFACTURER", "BRAND", "DEVICE", "PRODUCT", "MODEL"
     };
@@ -1007,22 +1006,6 @@ public final class PlayIntegritySpoofService {
             Log.e(TAG, "Failed to spoof " + fieldName + ": " + e);
             return false;
         }
-    }
-
-    private Object coerceFieldValue(Class<?> type, String value, String fieldName) {
-        if (type == String.class) return value;
-        try {
-            if (type == int.class) return Integer.parseInt(value);
-            if (type == long.class) return Long.parseLong(value);
-            if (type == boolean.class) return Boolean.parseBoolean(value);
-        } catch (NumberFormatException e) {
-            Log.w(TAG, "Couldn't convert '" + value + "' to " + type.getSimpleName()
-                    + " for " + fieldName);
-            return null;
-        }
-        if (mVerboseLogs > 1) Log.d(TAG, "Unsupported Build field type for "
-                + fieldName + ": " + type.getSimpleName());
-        return null;
     }
 
     private boolean hasField(Class<?> clazz, String fieldName) {

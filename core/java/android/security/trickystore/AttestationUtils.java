@@ -406,10 +406,6 @@ public final class AttestationUtils {
     }
 
     public static int getAttestVersion() {
-        final int firstApiLevel = SystemProperties.getInt("ro.product.first_api_level", -1);
-        if (firstApiLevel > 0) {
-            return apiLevelToAttestVersion(firstApiLevel);
-        }
         final int sdkVersion = getSdkAttestVersion();
         final int halVersion = getKeyMintAidlVersion();
         if (halVersion > 0 && sdkVersion >= 100) {
@@ -420,6 +416,10 @@ public final class AttestationUtils {
             return 4;
         } else if (hidlKm >= 30) {
             return 3;
+        }
+        final int firstApiLevel = SystemProperties.getInt("ro.product.first_api_level", -1);
+        if (firstApiLevel > 0) {
+            return apiLevelToAttestVersion(firstApiLevel);
         }
         return sdkVersion;
     }
@@ -765,11 +765,6 @@ public final class AttestationUtils {
             Integer parsed = parsePatchLevel(level.vendor, isLong);
             if (parsed != null) return parsed;
         }
-        String vendor = SystemProperties.get("ro.vendor.build.security_patch", "");
-        if (!vendor.isEmpty()) {
-            Integer parsed = parsePatchLevel(vendor, isLong);
-            if (parsed != null) return parsed;
-        }
         return convertPatchLevel(defaultSecurityPatch(), isLong);
     }
 
@@ -842,8 +837,7 @@ public final class AttestationUtils {
     }
 
     private static boolean isValidPatchDate(int year, int month, int day) {
-        return year >= 2024 && year <= java.time.Year.now().getValue()
-                && month >= 1 && month <= 12
+        return year >= 1 && year <= 9999 && month >= 1 && month <= 12
                 && day >= 1 && day <= java.time.YearMonth.of(year, month).lengthOfMonth();
     }
 

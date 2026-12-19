@@ -290,6 +290,10 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
                         || alias.startsWith("trickystore_attestation_key")))) {
             return chain;
         }
+        if (sInHack.get()) {
+            return chain;
+        }
+        sInHack.set(Boolean.TRUE);
         try {
             TrickyStoreService service = TrickyStoreService.getInstance();
             if (!service.hasKeyboxes()) {
@@ -317,6 +321,8 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
             }
         } catch (Exception e) {
             Log.e(TAG, "TrickyStore: Failed to hack certificate chain", e);
+        } finally {
+            sInHack.set(Boolean.FALSE);
         }
         return chain;
     }
